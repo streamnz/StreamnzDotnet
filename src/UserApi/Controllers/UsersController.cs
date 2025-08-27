@@ -1,9 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using UserApi.Data;
 using UserApi.DTOs;
-using UserApi.Models;
-using AutoMapper;
+using UserApi.Services;
 using Swashbuckle.AspNetCore.Annotations;
 
 namespace UserApi.Controllers;
@@ -14,14 +11,12 @@ namespace UserApi.Controllers;
 [SwaggerTag("User management operations")]
 public class UsersController : ControllerBase
 {
-    private readonly ApplicationDbContext _context;
-    private readonly IMapper _mapper;
+    private readonly IUserService _userService;
     private readonly ILogger<UsersController> _logger;
 
-    public UsersController(ApplicationDbContext context, IMapper mapper, ILogger<UsersController> logger)
+    public UsersController(IUserService userService, ILogger<UsersController> logger)
     {
-        _context = context;
-        _mapper = mapper;
+        _userService = userService;
         _logger = logger;
     }
 
@@ -39,36 +34,8 @@ public class UsersController : ControllerBase
     {
         try
         {
-            var query = _context.Users.AsQueryable();
-
-            if (!string.IsNullOrEmpty(searchTerm))
-            {
-                query = query.Where(u => 
-                    u.Username.Contains(searchTerm) || 
-                    u.Email.Contains(searchTerm));
-            }
-
-            var totalCount = await query.CountAsync();
-            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
-
-            var users = await query
-                .OrderBy(u => u.Username)
-                .Skip((pageNumber - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync();
-
-            var userDtos = _mapper.Map<List<UserDto>>(users);
-
-            var response = new UserListResponse
-            {
-                Users = userDtos,
-                TotalCount = totalCount,
-                PageNumber = pageNumber,
-                PageSize = pageSize,
-                TotalPages = totalPages
-            };
-
-            _logger.LogInformation("Retrieved {Count} users from page {Page}", users.Count, pageNumber);
+            var response = await _userService.GetUsersAsync(pageNumber, pageSize, searchTerm);
+            _logger.LogInformation("Retrieved {Count} users from page {Page}", response.Users.Count, pageNumber);
             return Ok(response);
         }
         catch (Exception ex)
@@ -89,7 +56,7 @@ public class UsersController : ControllerBase
     {
         try
         {
-            var user = await _context.Users.FindAsync(id);
+            var user = await _userService.GetUserByIdAsync(id);
 
             if (user == null)
             {
@@ -97,8 +64,7 @@ public class UsersController : ControllerBase
                 return NotFound();
             }
 
-            var userDto = _mapper.Map<UserDto>(user);
-            return Ok(userDto);
+            return Ok(user);
         }
         catch (Exception ex)
         {
@@ -119,25 +85,13 @@ public class UsersController : ControllerBase
     {
         try
         {
-            // Check if username or email already exists
-            if (await _context.Users.AnyAsync(u => u.Username == createUserDto.Username))
-            {
-                return Conflict("Username already exists");
-            }
-
-            if (await _context.Users.AnyAsync(u => u.Email == createUserDto.Email))
-            {
-                return Conflict("Email already exists");
-            }
-
-            var user = _mapper.Map<User>(createUserDto);
-            _context.Users.Add(user);
-            await _context.SaveChangesAsync();
-
-            var userDto = _mapper.Map<UserDto>(user);
-            
+            var user = await _userService.CreateUserAsync(createUserDto);
             _logger.LogInformation("Created new user with ID {Id} and username {Username}", user.Id, user.Username);
-            return CreatedAtAction(nameof(GetUser), new { id = user.Id }, userDto);
+            return CreatedAtAction(nameof(GetUser), new { id = user.Id }, user);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ex.Message);
         }
         catch (Exception ex)
         {
@@ -159,55 +113,18 @@ public class UsersController : ControllerBase
     {
         try
         {
-            var user = await _context.Users.FindAsync(id);
-
-            if (user == null)
+            var user = await _userService.UpdateUserAsync(id, updateUserDto);
+            _logger.LogInformation("Updated user with ID {Id}", id);
+            return Ok(user);
+        }
+        catch (InvalidOperationException ex)
+        {
+            if (ex.Message.Contains("not found"))
             {
                 _logger.LogWarning("User with ID {Id} not found for update", id);
                 return NotFound();
             }
-
-            // Check for conflicts if updating username or email
-            if (!string.IsNullOrEmpty(updateUserDto.Username) && updateUserDto.Username != user.Username)
-            {
-                if (await _context.Users.AnyAsync(u => u.Username == updateUserDto.Username))
-                {
-                    return Conflict("Username already exists");
-                }
-            }
-
-            if (!string.IsNullOrEmpty(updateUserDto.Email) && updateUserDto.Email != user.Email)
-            {
-                if (await _context.Users.AnyAsync(u => u.Email == updateUserDto.Email))
-                {
-                    return Conflict("Email already exists");
-                }
-            }
-
-            // Update only the provided fields
-            if (!string.IsNullOrEmpty(updateUserDto.Username))
-                user.Username = updateUserDto.Username;
-            if (!string.IsNullOrEmpty(updateUserDto.Email))
-                user.Email = updateUserDto.Email;
-            if (!string.IsNullOrEmpty(updateUserDto.Password))
-                user.Password = BCrypt.Net.BCrypt.HashPassword(updateUserDto.Password);
-            if (updateUserDto.Score.HasValue)
-                user.Score = updateUserDto.Score.Value;
-            if (updateUserDto.WalletAddress != null)
-                user.WalletAddress = updateUserDto.WalletAddress;
-            if (updateUserDto.WalletType != null)
-                user.WalletType = updateUserDto.WalletType;
-            if (updateUserDto.BindTime.HasValue)
-                user.BindTime = updateUserDto.BindTime.Value;
-
-            user.UpdatedAt = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
-
-            var userDto = _mapper.Map<UserDto>(user);
-            
-            _logger.LogInformation("Updated user with ID {Id}", id);
-            return Ok(userDto);
+            return Conflict(ex.Message);
         }
         catch (Exception ex)
         {
@@ -227,18 +144,15 @@ public class UsersController : ControllerBase
     {
         try
         {
-            var user = await _context.Users.FindAsync(id);
-
-            if (user == null)
+            var deleted = await _userService.DeleteUserAsync(id);
+            
+            if (!deleted)
             {
                 _logger.LogWarning("User with ID {Id} not found for deletion", id);
                 return NotFound();
             }
 
-            _context.Users.Remove(user);
-            await _context.SaveChangesAsync();
-
-            _logger.LogInformation("Deleted user with ID {Id} and username {Username}", id, user.Username);
+            _logger.LogInformation("Deleted user with ID {Id}", id);
             return NoContent();
         }
         catch (Exception ex)

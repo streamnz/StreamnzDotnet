@@ -18,34 +18,24 @@ public class ApplicationDbContext : DbContext
         // Configure User entity
         modelBuilder.Entity<User>(entity =>
         {
+            entity.ToTable("users");
             entity.HasKey(e => e.Id);
-            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedOnAdd();
+            entity.Property(e => e.Username).HasColumnName("username").IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Email).HasColumnName("email").IsRequired().HasMaxLength(255);
+            entity.Property(e => e.Password).HasColumnName("password").IsRequired().HasMaxLength(255);
+            entity.Property(e => e.Score).HasColumnName("score").HasDefaultValue(0);
+            entity.Property(e => e.WalletAddress).HasColumnName("wallet_address").HasMaxLength(255);
+            entity.Property(e => e.WalletType).HasColumnName("wallet_type").HasMaxLength(50);
+            entity.Property(e => e.BindTime).HasColumnName("bind_time");
             
             entity.HasIndex(e => e.Username).IsUnique();
             entity.HasIndex(e => e.Email).IsUnique();
-            
-            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
-            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
         });
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        var entries = ChangeTracker.Entries<User>();
-        
-        foreach (var entry in entries)
-        {
-            if (entry.State == EntityState.Added)
-            {
-                entry.Entity.CreatedAt = DateTime.UtcNow;
-                entry.Entity.UpdatedAt = DateTime.UtcNow;
-            }
-            else if (entry.State == EntityState.Modified)
-            {
-                entry.Entity.UpdatedAt = DateTime.UtcNow;
-            }
-        }
-        
         return base.SaveChangesAsync(cancellationToken);
     }
 } 

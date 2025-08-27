@@ -1,6 +1,7 @@
 using UserApi.Data;
 using UserApi.Middleware;
 using UserApi.Validators;
+using UserApi.Services;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.EntityFrameworkCore;
@@ -45,8 +46,20 @@ public partial class Program
 
         var builder = WebApplication.CreateBuilder(args);
 
-// Configure Serilog
-Log.Logger = new LoggerConfiguration()
+        // Force environment variables for port configuration
+        Environment.SetEnvironmentVariable("ASPNETCORE_URLS", "http://localhost:5001");
+        
+        // Configure Kestrel to use specific ports
+        builder.WebHost.ConfigureKestrel(serverOptions =>
+        {
+            serverOptions.ListenAnyIP(5001, listenOptions =>
+            {
+                listenOptions.UseConnectionLogging();
+            });
+        });
+
+        // Configure Serilog
+        Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
     .WriteTo.Console()
@@ -132,6 +145,9 @@ builder.Services.AddAutoMapper(typeof(Program));
         builder.Services.AddScoped<IValidator<UserApi.DTOs.CreateUserDto>, CreateUserDtoValidator>();
         builder.Services.AddScoped<IValidator<UserApi.DTOs.UpdateUserDto>, UpdateUserDtoValidator>();
 
+        // Add Services
+        builder.Services.AddScoped<IUserService, UserService>();
+
 // Add CORS
 builder.Services.AddCors(options =>
 {
@@ -139,7 +155,9 @@ builder.Services.AddCors(options =>
     {
         policy.AllowAnyOrigin()
               .AllowAnyMethod()
-              .AllowAnyHeader();
+              .AllowAnyHeader()
+              .WithExposedHeaders("X-Pagination", "X-Total-Count")
+              .SetIsOriginAllowed(origin => true);
     });
 });
 
@@ -153,10 +171,16 @@ if (app.Environment.IsDevelopment())
     {
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "User API V1");
         c.RoutePrefix = string.Empty; // Serve Swagger UI at root
+        c.DocumentTitle = "User API Documentation";
+        c.DefaultModelsExpandDepth(2);
+        c.DefaultModelExpandDepth(2);
+        // Force Swagger to use the correct port
+        c.ConfigObject.AdditionalItems["servers"] = new[] { new { url = "http://localhost:5001" } };
     });
 }
 
-        app.UseHttpsRedirection();
+        // Disable HTTPS redirection for development
+        // app.UseHttpsRedirection();
         app.UseCors("AllowAll");
 
         // Request logging middleware (add before exception handling)

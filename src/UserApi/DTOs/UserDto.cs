@@ -9,8 +9,6 @@ public class UserDto
     public string? WalletAddress { get; set; }
     public string? WalletType { get; set; }
     public DateTime? BindTime { get; set; }
-    public DateTime CreatedAt { get; set; }
-    public DateTime UpdatedAt { get; set; }
 }
 
 public class CreateUserDto

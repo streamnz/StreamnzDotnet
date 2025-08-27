@@ -12,9 +12,7 @@ public class AutoMapperProfile : Profile
         
         CreateMap<CreateUserDto, User>()
             .ForMember(dest => dest.Password, opt => opt.MapFrom(src => BCrypt.Net.BCrypt.HashPassword(src.Password)))
-            .ForMember(dest => dest.Score, opt => opt.MapFrom(src => 0))
-            .ForMember(dest => dest.CreatedAt, opt => opt.Ignore())
-            .ForMember(dest => dest.UpdatedAt, opt => opt.Ignore());
+            .ForMember(dest => dest.Score, opt => opt.MapFrom(src => 0));
         
         CreateMap<UpdateUserDto, User>()
             .ForMember(dest => dest.Password, opt => 
