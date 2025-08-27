@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    platform: linux/amd64  # For Apple Silicon compatibility
+    container_name: userapi_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: userapi_dev
+      MYSQL_USER: userapi
+      MYSQL_PASSWORD: userapi_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d
+    command: --default-authentication-plugin=mysql_native_password
+    networks:
+      - userapi_network
+
+  # User API Service
+  userapi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: userapi_service
+    restart: unless-stopped
+    ports:
+      - "5000:80"
+      - "5001:443"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=userapi_dev
+      - MYSQL_USER=userapi
+      - MYSQL_PASSWORD=userapi_password
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - userapi_network
+    volumes:
+      - ./logs:/app/logs
+
+volumes:
+  mysql_data:
+    driver: local
+
+networks:
+  userapi_network:
+    driver: bridge 
